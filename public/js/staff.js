@@ -17,6 +17,10 @@ showErrorsOnPage();
 const params = new URLSearchParams(location.search);
 const keyParam = (params.get("k") || "").replace(/[^0-9A-Za-z]/g, "").slice(0, 40);
 if (keyParam) local.set("comanda.staffKey", keyParam);
+// ?v=cocina deja la tablet fija en una vista (se recuerda en ese dispositivo)
+const VIEWS = ["mesas", "llevar", "cocina", "reparto"];
+const viewParam = params.get("v");
+if (VIEWS.includes(viewParam)) local.set("comanda.staffView", viewParam);
 
 const JOIN_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const newCode = () => { const a = new Uint32Array(6); crypto.getRandomValues(a); return Array.from(a, (n) => JOIN_CHARS[n % JOIN_CHARS.length]).join(""); };
@@ -28,7 +32,7 @@ const state = {
   key: keyParam || local.get("comanda.staffKey") || "",
   name: local.get("comanda.staffName") || "",
   user: null, ok: false, checking: true,
-  view: "mesas", config: { ...DEFAULT_CONFIG }, products: [],
+  view: VIEWS.includes(local.get("comanda.staffView")) ? local.get("comanda.staffView") : "mesas", config: { ...DEFAULT_CONFIG }, products: [],
   tabs: {}, rounds: {}, active: [],
   // Pedido que se está capturando
   target: null, plates: [{}], toGo: [], cur: 0, sel: {}, tips: {}, seenCalls: null, pick: {}, note: "", customer: "", phone: "", extRef: "", sending: false,
@@ -330,7 +334,7 @@ document.addEventListener("click", (ev) => {
   const t = ev.target.closest("button"); if (!t) return;
   const d = t.dataset;
   const plate = state.plates[state.cur];
-  if (d.view) { state.view = d.view; render(); return; }
+  if (d.view) { state.view = d.view; local.set("comanda.staffView", d.view); render(); return; }
   if (d.callok) { write(() => updateDoc(doc(db, "tabs", d.callok), { call: deleteField() })); return; }
   if (d.tip) { state.tips[d.tip] = { pct: Number(d.pct) }; render(); return; }
   if (d.open) { state.openFor = d.open; state.openName = ""; render(); $("openName")?.focus(); return; }
