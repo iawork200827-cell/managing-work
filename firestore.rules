@@ -43,6 +43,14 @@ service cloud.firestore {
     }
 
     // El dueño puede cerrar los pedidos del día: closedUntil = fin del día.
+    // Modo «Muy pronto» (Panel → Ajustes → Página web): los clientes no pueden pedir ni abrir
+    // cuentas; solo el equipo (dueño, encargado y empleados). Si no se ha configurado, cuenta como prendido.
+    function customersAllowed() {
+      return isTeam()
+        || (exists(/databases/$(database)/documents/config/shop)
+          && 'site' in shop() && 'comingSoon' in shop().site && shop().site.comingSoon == false);
+    }
+
     function shopOpen() {
       return !exists(/databases/$(database)/documents/config/shop)
         || !('closedUntil' in shop())
@@ -124,7 +132,7 @@ service cloud.firestore {
       // Empleados: solo ven los pedidos en curso (no los terminados, así no ven lo que se va ganando)
       allow list: if isAdmin()
         || (isStaff() && resource.data.status in ['por_pagar', 'pendiente', 'preparando', 'listo']);
-      allow create: if validOrder();
+      allow create: if validOrder() && customersAllowed();
       allow update: if isAdmin()
         // Empleado: avanzar en cocina, cancelar, confirmar pago y cobrar
         || (isStaff()
@@ -173,8 +181,8 @@ service cloud.firestore {
             && request.resource.data.openedAt == request.time
             && shopOpen()
             && (
-              // Cliente: con la clave del QR de la mesa
-              (exists(/databases/$(database)/documents/tableKeys/$(request.resource.data.table))
+              // Cliente: con la clave del QR de la mesa (no en modo «Muy pronto»)
+              (customersAllowed() && exists(/databases/$(database)/documents/tableKeys/$(request.resource.data.table))
                 && request.resource.data.key == get(/databases/$(database)/documents/tableKeys/$(request.resource.data.table)).data.key)
               // Empleado: puede abrir cuentas en cualquier mesa
               || (request.resource.data.key == 'staff' && isStaff())
@@ -193,7 +201,7 @@ service cloud.firestore {
     match /tabs/{session} {
       allow get: if true;
       allow list: if isTeam();
-      allow create: if request.resource.data.keys().hasOnly(['table', 'openedAt', 'code', 'closed', 'billRequested', 'name', 'openedBy', 'phone'])
+      allow create: if customersAllowed() && request.resource.data.keys().hasOnly(['table', 'openedAt', 'code', 'closed', 'billRequested', 'name', 'openedBy', 'phone'])
         && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 20))
         && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() <= 40))
         && (!('openedBy' in request.resource.data) || (request.resource.data.openedBy is string && request.resource.data.openedBy.size() <= 40))

@@ -70,7 +70,10 @@ if (root.classList.contains("cs")) {
   if (configured) {
     onSnapshot(doc(db, "config", "shop"), (s) => {
       const site = (s.exists() && s.data().site) || {};
-      if (site.comingSoon === false) hide(); else render(site, s.data() || {});
+      if (site.comingSoon === false) { hide(); return; }
+      // Las páginas para pedir (para llevar, desde casa, mesas) mandan a la página de promoción
+      if (!/^\/(index(\.html)?)?$/.test(location.pathname)) { location.replace("/"); return; }
+      render(site, s.data() || {});
     }, () => {});
   }
 }
