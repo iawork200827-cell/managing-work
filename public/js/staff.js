@@ -171,7 +171,9 @@ function kitchenHtml() {
   // (el mesero y el panel lo ven). Las rondas de una misma cuenta de mesa salen juntas en una sola tarjeta.
   if (!soundReady()) html += `<button class="primary" data-sound style="width:100%;margin-bottom:12px">🔔 Toca aquí para activar la campanita de pedidos</button>`;
   html += '<div class="board kitchen">';
-  for (const s of ["preparando", "pendiente"]) {
+  // Recibido a la izquierda; Preparando a la derecha y más grande. Tocar una tarjeta en preparación la abre en grande.
+  const focusHtml = [];
+  for (const s of ["pendiente", "preparando"]) {
     const list = state.active.filter((o) => o.status === s).sort((a, b) => a.createdAt - b.createdAt);
     const groups = [], byKey = {};
     for (const o of list) {
@@ -179,7 +181,7 @@ function kitchenHtml() {
       if (!byKey[k]) { byKey[k] = []; groups.push(byKey[k]); }
       byKey[k].push(o);
     }
-    html += `<div class="col"><div class="col-head ${s}"><h3>${STATUS_LABEL[s]}</h3><span class="mono muted">${groups.length}</span></div>`;
+    html += `<div class="col ${s === "preparando" ? "prep" : ""}"><div class="col-head ${s}"><h3>${STATUS_LABEL[s]}</h3><span class="mono muted">${groups.length}</span></div>`;
     if (!groups.length) html += `<div class="empty">Sin pedidos</div>`;
     for (const g of groups) {
       const o = g[0];
@@ -193,15 +195,20 @@ function kitchenHtml() {
       const notes = g.map((x) => x.note).filter(Boolean);
       const taken = [...new Set(g.map((x) => x.takenBy).filter(Boolean))];
       const ids = g.map((x) => x.id).join(",");
-      html += `<div class="order"><div class="row"><span class="mono" style="font-weight:700">#${esc(o.code)}</span><span class="mono ${el > (Number(mins) || 5) ? "late" : "muted"}">${el} de ~${mins} min</span></div>
+      const card = (big) => `<div class="order ${big ? "focus-card" : ""}" ${s === "preparando" && !big ? `data-focus="${esc(ids)}"` : ""}><div class="row"><span class="mono" style="font-weight:700">#${esc(o.code)}</span><span class="mono ${el > (Number(mins) || 5) ? "late" : "muted"}">${el} de ~${mins} min</span></div>
         <div>${who(o)}${tab && tab.name ? ` <strong>${esc(tab.name)}</strong>` : ""}${o.scheduledFor ? ` <span class="tag pop">Para las ${esc(o.scheduledFor)}</span>` : ""}</div>${itemsByPlate(items)}${notes.map((n) => `<div class="notice" style="margin:0">Nota: ${esc(n)}</div>`).join("")}
         ${taken.length ? `<div class="muted" style="font-size:.8rem">Tomó: ${esc(taken.join(", "))}</div>` : ""}
         <div class="acts"><button class="primary" data-advancegroup="${esc(ids)}" data-to="${to}">${label}</button>
-          ${g.length === 1 ? `<button class="danger" data-cancel="${esc(o.id)}">Cancelar</button>` : ""}</div></div>`;
+          ${g.length === 1 && !big ? `<button class="danger" data-cancel="${esc(o.id)}">Cancelar</button>` : ""}${big ? `<button data-unfocus>Cerrar</button>` : ""}</div></div>`;
+      html += card(false);
+      if (state.focus && state.focus === ids) focusHtml.push(card(true));
     }
     html += "</div>";
   }
-  return html + "</div>";
+  html += "</div>";
+  if (state.focus && !focusHtml.length) state.focus = null; // ya se marcó listo o se canceló
+  if (focusHtml.length) html += `<div class="focus-wrap" data-unfocus>${focusHtml[0]}</div>`;
+  return html;
 }
 
 function builderHtml() {
@@ -370,6 +377,7 @@ document.addEventListener("click", (ev) => {
   if ("addplate" in d) { state.plates.push({}); state.cur = state.plates.length - 1; render(); return; }
   if (t.id === "sendOrder") { sendOrder(); return; }
   if (d.advance) { const o = state.active.find((x) => x.id === d.advance); if (o) setStatus(o, d.to); return; }
+  if ("unfocus" in d) { state.focus = null; render(); return; }
   if (d.advancegroup) { for (const id of d.advancegroup.split(",")) { const o = state.active.find((x) => x.id === id); if (o) setStatus(o, d.to); } return; }
   if (d.cancel) {
     if (!t.dataset.confirm) { t.dataset.confirm = "1"; t.textContent = "¿Seguro? Toca otra vez"; return; }
@@ -483,6 +491,13 @@ function bell() {
     });
   });
 }
+// Cocina: tocar una tarjeta "Preparando" la abre en grande; tocar fuera la cierra
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest("button")) return;
+  const card = ev.target.closest("[data-focus]");
+  if (card) { state.focus = card.dataset.focus; render(); return; }
+  if (ev.target.classList && ev.target.classList.contains("focus-wrap")) { state.focus = null; render(); }
+});
 let seenKitchen = null;
 function checkNewKitchenOrders() {
   const ids = new Set(state.active.filter((o) => o.status === "pendiente").map((o) => o.id));
