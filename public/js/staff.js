@@ -18,7 +18,7 @@ const params = new URLSearchParams(location.search);
 const keyParam = (params.get("k") || "").replace(/[^0-9A-Za-z]/g, "").slice(0, 40);
 if (keyParam) local.set("comanda.staffKey", keyParam);
 // ?v=cocina deja la tablet fija en una vista (se recuerda en ese dispositivo)
-const VIEWS = ["mesas", "llevar", "cocina", "reparto"];
+const VIEWS = ["mesas", "llevar", "cocina", "reparto", "acomodo"];
 const viewParam = params.get("v");
 if (VIEWS.includes(viewParam)) local.set("comanda.staffView", viewParam);
 
@@ -63,6 +63,7 @@ function renderInner() {
   $("who").hidden = false;
   $("whoName").textContent = state.name + (state.isManager ? " (encargado)" : "");
   $("panelLink").hidden = !(state.isManager || state.name === "Dueño");
+  if (state.view === "acomodo") { $("who").hidden = true; $("cartbar").hidden = true; app.innerHTML = acomodoHtml(); return; }
   if (state.target) { app.innerHTML = builderHtml(); renderBar(); return; }
   $("cartbar").hidden = true;
   const pend = state.active.filter((o) => o.status === "pendiente" || o.status === "por_pagar").length;
@@ -150,6 +151,41 @@ function deliveryHtml() {
 }
 
 function itemsByPlate(items) { return platesHtml(items); }
+
+// Junta las rondas de una misma cuenta de mesa (en el mismo estado) en un solo grupo
+function groupOrders(list) {
+  const groups = [], byKey = {};
+  for (const o of list) {
+    const k = o.type === "mesa" && o.session ? "mesa:" + o.session : o.id;
+    if (!byKey[k]) { byKey[k] = []; groups.push(byKey[k]); }
+    byKey[k].push(o);
+  }
+  return groups;
+}
+function mergedItems(g) {
+  let off = 0; const items = [];
+  for (const x of g) { let mx = 0; for (const it of x.items || []) { const pl = (it.plate || 1); mx = Math.max(mx, pl); items.push({ ...it, plate: pl + off }); } off += mx; }
+  return items;
+}
+function whoHtml(o) {
+  const tab = o.type === "mesa" ? state.tabs[o.session] : null;
+  const base = o.type === "plataforma" ? `<span class="tag plat">${esc(PLATFORMS[o.platform])} #${esc(o.extRef)}</span> <strong>${esc(o.customer || "")}</strong>` : o.type === "mesa" ? `<span class="tag">${esc(tableLabel(o.table))}</span>` : o.type === "casa" ? `<span class="tag casa">${o.delivery === "domicilio" ? "Domicilio" : "Casa · recoge"}</span> <strong>${esc(o.customer)}</strong>` : `<span class="tag">Para llevar</span> <strong>${esc(o.customer)}</strong>`;
+  return base + (tab && tab.name ? ` <strong>${esc(tab.name)}</strong>` : "");
+}
+
+// Pantalla de acomodo: solo ver. Lo que se está preparando en grande y qué pedidos siguen.
+function acomodoHtml() {
+  const prep = groupOrders(state.active.filter((o) => o.status === "preparando").sort((a, b) => a.createdAt - b.createdAt));
+  const next = groupOrders(state.active.filter((o) => o.status === "pendiente").sort((a, b) => a.createdAt - b.createdAt));
+  const notes = (g) => g.map((x) => x.note).filter(Boolean).map((n) => `<div class="notice" style="margin:0">Nota: ${esc(n)}</div>`).join("");
+  let html = `<div class="acomodo">`;
+  if (!soundReady()) html += `<button class="primary" data-sound style="width:100%;margin-bottom:12px">🔔 Toca aquí para activar la campanita</button>`;
+  html += `<div class="ac-col ac-prep"><div class="col-head preparando"><h3>Preparando ahora</h3><span class="mono muted">${prep.length}</span></div>`;
+  html += prep.length ? prep.map((g) => `<div class="order"><div class="row"><span class="mono" style="font-weight:700">#${esc(g[0].code)}</span><span class="mono muted">${Math.max(0, Math.round((Date.now() - g[0].createdAt) / 60000))} min</span></div><div>${whoHtml(g[0])}</div>${platesHtml(mergedItems(g))}${notes(g)}</div>`).join("") : `<div class="empty">Nada en preparación</div>`;
+  html += `</div><div class="ac-col ac-next"><div class="col-head pendiente"><h3>Siguen</h3><span class="mono muted">${next.length}</span></div>`;
+  html += next.length ? next.map((g, i) => `<div class="order"><div class="row"><strong>${i + 1}.</strong> <span class="mono">#${esc(g[0].code)}</span></div><div>${whoHtml(g[0])}</div>${platesHtml(mergedItems(g))}</div>`).join("") : `<div class="empty">No hay pedidos en espera</div>`;
+  return html + `</div></div>`;
+}
 
 function kitchenHtml() {
   const NEXT = {
@@ -498,11 +534,14 @@ document.addEventListener("click", (ev) => {
   if (card) { state.focus = card.dataset.focus; render(); return; }
   if (ev.target.classList && ev.target.classList.contains("focus-wrap")) { state.focus = null; render(); }
 });
-let seenKitchen = null;
+let seenKitchen = null, seenPrep = null;
 function checkNewKitchenOrders() {
   const ids = new Set(state.active.filter((o) => o.status === "pendiente").map((o) => o.id));
   if (seenKitchen && state.view === "cocina" && [...ids].some((id) => !seenKitchen.has(id))) { bell(); toast("¡Pedido nuevo!"); }
   seenKitchen = ids;
+  const prepIds = new Set(state.active.filter((o) => o.status === "preparando").map((o) => o.id));
+  if (seenPrep && state.view === "acomodo" && [...prepIds].some((id) => !seenPrep.has(id))) bell();
+  seenPrep = prepIds;
 }
 
 render();

@@ -234,3 +234,13 @@ textarea { font: inherit; color: inherit; background: var(--surface); border: 1p
 .board.kitchen .col.prep .order .plate-label { font-size: .95rem }
 .focus-wrap .focus-card ul { font-size: 2.1rem; line-height: 1.4 }
 .focus-wrap .focus-card .plate-label { font-size: 1.2rem; margin-top: 12px }
+
+/* Pantalla de acomodo (solo ver) */
+.acomodo { display: grid; grid-template-columns: 1fr; gap: 16px }
+@media (min-width: 700px) { .acomodo { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) } .acomodo > button { grid-column: 1 / -1 } }
+.acomodo .ac-col { display: flex; flex-direction: column; gap: 12px }
+.acomodo .ac-prep .order { font-size: 1.35rem; border: 2px solid var(--accent) }
+.acomodo .ac-prep .order ul { font-size: 1.5rem; line-height: 1.45 }
+.acomodo .ac-prep .order .plate-label { font-size: 1rem }
+.acomodo .ac-prep .col-head h3, .acomodo .ac-next .col-head h3 { font-size: 1.4rem }
+.acomodo .ac-next .order { opacity: .9 }

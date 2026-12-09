@@ -445,7 +445,9 @@ function qrHtml() {
     <h2 style="margin:24px 0 8px">QR de empleados</h2>
     ${isMgr() ? `<p class="muted">El QR de empleados solo lo ve el dueño.</p>` : state.staff && state.staff.key
       ? `<p class="muted" style="margin:0 0 10px">Solo para tu personal: al escanearlo piden su nombre y el PIN de empleados. No lo pegues en las mesas. Para guardarlo, haz una captura de pantalla.</p>
-         <div class="qrgrid"><div class="qrcard staffcard"><div class="qr" data-url="${esc(location.origin + "/empleados?k=" + state.staff.key)}"></div><strong>Empleados</strong><span>Requiere PIN</span></div></div>`
+         <div class="qrgrid"><div class="qrcard staffcard"><div class="qr" data-url="${esc(location.origin + "/empleados?k=" + state.staff.key)}"></div><strong>Empleados</strong><span>Requiere PIN</span></div>
+           <div class="qrcard staffcard"><div class="qr" data-url="${esc(location.origin + "/empleados?k=" + state.staff.key + "&v=cocina")}"></div><strong>Tablet de cocina</strong><span>Abre directo en Cocina · requiere PIN</span></div>
+           <div class="qrcard staffcard"><div class="qr" data-url="${esc(location.origin + "/empleados?k=" + state.staff.key + "&v=acomodo")}"></div><strong>Pantalla de acomodo</strong><span>Solo ver lo que se prepara y lo que sigue · requiere PIN</span></div></div>`
       : `<div class="empty">Primero pon un <strong>PIN de meseros</strong> en Ajustes y aquí aparecerá el QR.</div>`}`;
 }
 
