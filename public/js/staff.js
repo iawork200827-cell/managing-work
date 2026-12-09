@@ -167,19 +167,37 @@ function kitchenHtml() {
       <div class="acts"><button class="primary" data-confirmpay="${esc(o.id)}">Pago recibido</button></div></div>`;
     html += "</div>";
   }
-  html += '<div class="board">';
-  for (const s of ["pendiente", "preparando", "listo"]) {
+  // Cocina: primero lo que se está preparando y luego lo recibido. "Listo" ya no sale aquí
+  // (el mesero y el panel lo ven). Las rondas de una misma cuenta de mesa salen juntas en una sola tarjeta.
+  if (!soundReady()) html += `<button class="primary" data-sound style="width:100%;margin-bottom:12px">🔔 Toca aquí para activar la campanita de pedidos</button>`;
+  html += '<div class="board kitchen">';
+  for (const s of ["preparando", "pendiente"]) {
     const list = state.active.filter((o) => o.status === s).sort((a, b) => a.createdAt - b.createdAt);
-    html += `<div class="col"><div class="col-head ${s}"><h3>${STATUS_LABEL[s]}</h3><span class="mono muted">${list.length}</span></div>`;
-    if (!list.length) html += `<div class="empty">Sin pedidos</div>`;
+    const groups = [], byKey = {};
     for (const o of list) {
+      const k = o.type === "mesa" && o.session ? "mesa:" + o.session : o.id;
+      if (!byKey[k]) { byKey[k] = []; groups.push(byKey[k]); }
+      byKey[k].push(o);
+    }
+    html += `<div class="col"><div class="col-head ${s}"><h3>${STATUS_LABEL[s]}</h3><span class="mono muted">${groups.length}</span></div>`;
+    if (!groups.length) html += `<div class="empty">Sin pedidos</div>`;
+    for (const g of groups) {
+      const o = g[0];
       const [to, label] = NEXT[s](o);
       const el = Math.max(0, Math.round((Date.now() - o.createdAt) / 60000));
-      html += `<div class="order"><div class="row"><span class="mono" style="font-weight:700">#${esc(o.code)}</span><span class="mono ${el > (o.minutes || 5) && s !== "listo" ? "late" : "muted"}">${el} de ~${o.minutes || "?"} min</span></div>
-        <div>${who(o)}${o.scheduledFor ? ` <span class="tag pop">Para las ${esc(o.scheduledFor)}</span>` : ""}</div>${itemsByPlate(o.items)}${o.note ? `<div class="notice" style="margin:0">Nota: ${esc(o.note)}</div>` : ""}
-        ${o.takenBy ? `<div class="muted" style="font-size:.8rem">Tomó: ${esc(o.takenBy)}</div>` : ""}
-        <div class="acts"><button class="primary" data-advance="${esc(o.id)}" data-to="${to}">${label}</button>
-          ${s !== "listo" ? `<button class="danger" data-cancel="${esc(o.id)}">Cancelar</button>` : ""}</div></div>`;
+      const mins = Math.max(...g.map((x) => x.minutes || 0)) || "?";
+      // Juntar los platos de todas las rondas, numerándolos seguidos (Plato 1, 2, 3…)
+      let off = 0; const items = [];
+      for (const x of g) { let mx = 0; for (const it of x.items || []) { const pl = (it.plate || 1); mx = Math.max(mx, pl); items.push({ ...it, plate: pl + off }); } off += mx; }
+      const tab = o.type === "mesa" ? state.tabs[o.session] : null;
+      const notes = g.map((x) => x.note).filter(Boolean);
+      const taken = [...new Set(g.map((x) => x.takenBy).filter(Boolean))];
+      const ids = g.map((x) => x.id).join(",");
+      html += `<div class="order"><div class="row"><span class="mono" style="font-weight:700">#${esc(o.code)}</span><span class="mono ${el > (Number(mins) || 5) ? "late" : "muted"}">${el} de ~${mins} min</span></div>
+        <div>${who(o)}${tab && tab.name ? ` <strong>${esc(tab.name)}</strong>` : ""}${o.scheduledFor ? ` <span class="tag pop">Para las ${esc(o.scheduledFor)}</span>` : ""}</div>${itemsByPlate(items)}${notes.map((n) => `<div class="notice" style="margin:0">Nota: ${esc(n)}</div>`).join("")}
+        ${taken.length ? `<div class="muted" style="font-size:.8rem">Tomó: ${esc(taken.join(", "))}</div>` : ""}
+        <div class="acts"><button class="primary" data-advancegroup="${esc(ids)}" data-to="${to}">${label}</button>
+          ${g.length === 1 ? `<button class="danger" data-cancel="${esc(o.id)}">Cancelar</button>` : ""}</div></div>`;
     }
     html += "</div>";
   }
@@ -334,6 +352,7 @@ document.addEventListener("click", (ev) => {
   const t = ev.target.closest("button"); if (!t) return;
   const d = t.dataset;
   const plate = state.plates[state.cur];
+  if ("sound" in d) { unlockAudio(); setTimeout(() => { bell(); render(); }, 150); return; }
   if (d.view) { state.view = d.view; local.set("comanda.staffView", d.view); render(); return; }
   if (d.callok) { write(() => updateDoc(doc(db, "tabs", d.callok), { call: deleteField() })); return; }
   if (d.tip) { state.tips[d.tip] = { pct: Number(d.pct) }; render(); return; }
@@ -351,6 +370,7 @@ document.addEventListener("click", (ev) => {
   if ("addplate" in d) { state.plates.push({}); state.cur = state.plates.length - 1; render(); return; }
   if (t.id === "sendOrder") { sendOrder(); return; }
   if (d.advance) { const o = state.active.find((x) => x.id === d.advance); if (o) setStatus(o, d.to); return; }
+  if (d.advancegroup) { for (const id of d.advancegroup.split(",")) { const o = state.active.find((x) => x.id === id); if (o) setStatus(o, d.to); } return; }
   if (d.cancel) {
     if (!t.dataset.confirm) { t.dataset.confirm = "1"; t.textContent = "¿Seguro? Toca otra vez"; return; }
     const o = state.active.find((x) => x.id === d.cancel); if (o) setStatus(o, "cancelado"); return;
@@ -434,10 +454,41 @@ function startListening() {
   }, denied));
   state.unsubs.push(onSnapshot(query(collection(db, "orders"), where("status", "in", ["por_pagar", "pendiente", "preparando", "listo"])), (s) => {
     state.active = s.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { id: d.id, ...x, createdAt: toMillis(x.createdAt) }; });
+    checkNewKitchenOrders();
     render();
   }, denied));
 }
 const roundUnsubs = {};
+
+// ---------- campanita de pedido nuevo (cocina) ----------
+// Los navegadores solo dejan sonar después de que alguien toca la pantalla: el primer toque la activa.
+let audio = null;
+function unlockAudio() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== "running") audio.resume(); } catch (e) {}
+}
+document.addEventListener("pointerdown", unlockAudio, { capture: true });
+const soundReady = () => !!audio && audio.state === "running";
+function bell() {
+  if (!soundReady()) return;
+  // Campanita de mostrador: dos golpes con armónicos que se apagan solos
+  [0, 0.35].forEach((t) => {
+    const s = audio.currentTime + t;
+    [[1, 0.35, 1.4], [2.76, 0.12, 0.9], [5.4, 0.06, 0.5]].forEach(([mul, vol, dur]) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.value = 1320 * mul; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(vol, s + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+      o.start(s); o.stop(s + dur + 0.05);
+    });
+  });
+}
+let seenKitchen = null;
+function checkNewKitchenOrders() {
+  const ids = new Set(state.active.filter((o) => o.status === "pendiente").map((o) => o.id));
+  if (seenKitchen && state.view === "cocina" && [...ids].some((id) => !seenKitchen.has(id))) { bell(); toast("¡Pedido nuevo!"); }
+  seenKitchen = ids;
+}
 
 render();
 if (configured) {
